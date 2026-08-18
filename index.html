@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Isla Salvaje — Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --leaf:#2f6b34; --leaf-dark:#1f4a24; --bark:#6b4326; --sand:#e8d9a0;
+    --sun:#ffcf4d; --sun-dark:#e0a800; --sky:#8fd3ff; --panel:#1f3320ee;
+    --panel-light:#2c4a2ecc; --danger:#e34b3f; --text:#fdf6e3;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;overflow:hidden;font-family:'Nunito',sans-serif;background:#0c1a10;color:var(--text);}
+  h1,h2,h3,.display{font-family:'Baloo 2',cursive;}
+  
+  /* Canvas SIEMPRE en el fondo */
+  canvas#c{
+    display:block;
+    position:fixed;
+    inset:0;
+    z-index:1;
+    pointer-events:none; /* Evita que capture clics sobre la UI */
+  }
+
+  /* LOBBY */
+  #lobby{
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(circle at 50% 20%, rgba(42,92,51,0.92) 0%, rgba(12,26,16,0.96) 70%);
+    z-index:100; padding:20px;
+  }
+  .card{
+    background:var(--panel); border:4px solid var(--leaf-dark); border-radius:22px;
+    padding:26px 30px; max-width:480px; width:100%; box-shadow:0 12px 0 #0a1c0c, 0 20px 40px rgba(0,0,0,.5);
+    position:relative; z-index:101; pointer-events:auto;
+  }
+  .card h1{margin:0 0 4px; font-size:2.1em; color:var(--sun); text-shadow:2px 2px 0 #0a1c0c;}
+  .card p.sub{margin:0 0 18px; opacity:.85; font-size:.95em;}
+  label{display:block; font-weight:800; margin:14px 0 6px; font-size:.9em; color:var(--sun);}
+  input[type=text]{
+    width:100%; padding:10px 12px; border-radius:12px; border:3px solid var(--leaf-dark);
+    background:#0f2312; color:var(--text); font-size:1em; font-weight:700; letter-spacing:1px;
+  }
+  input[type=text]:focus{outline:none; border-color:var(--sun);}
+  .row{display:flex; gap:10px;}
+  .row input{flex:1;}
+  
+  /* Selector de animales interactivo */
+  .animals{display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:6px;}
+  .animal-btn{
+    background:#0f2312; border:3px solid var(--leaf-dark); border-radius:14px; padding:10px 4px;
+    font-size:1.6em; cursor:pointer; color:var(--text); transition:.15s; pointer-events:auto; user-select:none;
+  }
+  .animal-btn small{display:block; font-size:.35em; font-weight:800; margin-top:2px;}
+  .animal-btn:hover{background:#1a3d1f; transform:translateY(-2px);}
+  .animal-btn.sel{border-color:var(--sun); background:#3a5a1f; transform:translateY(-3px); box-shadow:0 0 10px rgba(255,207,77,0.4);}
+  
+  .btn{
+    margin-top:14px; width:100%; padding:12px; border:none; border-radius:14px;
+    background:var(--sun); color:#3a2600; font-weight:800; font-size:1.05em; cursor:pointer;
+    box-shadow:0 5px 0 var(--sun-dark); font-family:'Baloo 2',cursive; pointer-events:auto;
+  }
+  .btn:active{transform:translateY(3px); box-shadow:0 2px 0 var(--sun-dark);}
+  .btn.secondary{background:#3a5a1f; color:var(--text); box-shadow:0 5px 0 #1f350f;}
+  .btn:disabled{opacity:.45; cursor:not-allowed;}
+  
+  .players-list{margin:14px 0; display:flex; flex-direction:column; gap:6px; max-height:140px; overflow:auto;}
+  .p-item{display:flex; align-items:center; gap:8px; background:#0f2312; padding:6px 10px; border-radius:10px; font-weight:700;}
+  .p-item .tag{margin-left:auto; font-size:.75em; opacity:.7;}
+  .hint{font-size:.8em; opacity:.75; line-height:1.4; margin-top:10px;}
+  .hidden{display:none !important;}
+
+  /* HUD */
+  #hud{position:fixed; inset:0; pointer-events:none; z-index:50; font-family:'Baloo 2',cursive;}
+  #timer{
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
+    background:var(--panel); border:3px solid var(--leaf-dark); border-radius:14px;
+    padding:8px 22px; font-size:1.6em; color:var(--sun); box-shadow:0 5px 0 #0a1c0c;
+  }
+  #timer.low{color:var(--danger); animation:pulse .6s infinite;}
+  @keyframes pulse{0%,100%{transform:translateX(-50%) scale(1);}50%{transform:translateX(-50%) scale(1.08);}}
+  #role-box{
+    position:absolute; top:14px; left:14px; background:var(--panel); border:3px solid var(--leaf-dark);
+    border-radius:14px; padding:10px 16px; max-width:240px; font-family:'Nunito',sans-serif; font-weight:800; font-size:.85em;
+  }
+  #role-box .r{font-family:'Baloo 2',cursive; font-size:1.2em; display:block; margin-bottom:2px;}
+  #role-box.impostor{border-color:var(--danger); color:#ffb4ac;}
+  #role-box.survivor{border-color:#5fbf72; color:#c9f2c9;}
+
+  #top-right-bar{
+    position:absolute; top:14px; right:14px; display:flex; gap:8px; pointer-events:auto; align-items:center;
+  }
+  .hud-badge{
+    background:var(--panel); border:3px solid var(--leaf-dark); border-radius:14px;
+    padding:8px 14px; font-size:1.1em; color:var(--text); display:flex; align-items:center; gap:6px;
+  }
+
+  /* CHAT */
+  #chat-container{
+    position:absolute; bottom:14px; left:14px; width:280px; background:var(--panel);
+    border:3px solid var(--leaf-dark); border-radius:14px; padding:8px; pointer-events:auto;
+    font-family:'Nunito',sans-serif; font-size:0.85em;
+  }
+  #chat-messages{
+    height:110px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; margin-bottom:6px;
+  }
+  .chat-msg{background:rgba(0,0,0,0.3); padding:4px 8px; border-radius:6px; word-break:break-word;}
+  .chat-msg b{color:var(--sun);}
+  #chat-input-box{display:flex; gap:4px;}
+  #chat-input{
+    flex:1; padding:6px 8px; border-radius:8px; border:2px solid var(--leaf-dark);
+    background:#0f2312; color:var(--text); font-size:0.9em;
+  }
+  #chat-send-btn{
+    padding:6px 10px; border:none; border-radius:8px; background:var(--sun);
+    color:#3a2600; font-weight:800; cursor:pointer;
+  }
+
+  /* CONTROLES INFERIORES */
+  #bottom-controls{
+    position:absolute; bottom:14px; right:14px; display:flex; flex-direction:column;
+    align-items:flex-end; gap:8px; pointer-events:auto;
+  }
+  .hud-btn{
+    background:var(--panel); border:3px solid var(--leaf-dark); border-radius:12px;
+    padding:6px 14px; font-size:.95em; cursor:pointer; color:var(--text); font-weight:800;
+  }
+  .volume-box{
+    background:var(--panel); border:3px solid var(--leaf-dark); border-radius:12px;
+    padding:6px 12px; display:flex; align-items:center; gap:6px; font-size:0.85em; font-weight:700;
+  }
+  .volume-box input[type=range]{cursor:pointer; accent-color:var(--sun); width:80px;}
+
+  /* TIENDA DE ARMAS */
+  #shop-modal{
+    position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:150;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .shop-card{
+    background:var(--panel); border:4px solid var(--sun); border-radius:20px;
+    padding:20px; width:340px; text-align:center;
+  }
+  .weapon-item{
+    display:flex; justify-content:space-between; align-items:center;
+    background:#0f2312; padding:10px; border-radius:10px; margin:8px 0; border:2px solid var(--leaf-dark);
+  }
+
+  /* MAPAS */
+  #minimap-wrap{
+    position:absolute; top:65px; right:14px; background:var(--panel); border:3px solid var(--leaf-dark);
+    border-radius:14px; padding:6px; pointer-events:auto; cursor:pointer;
+  }
+  #minimap{ display:block; border-radius:10px; }
+  #bigmap-modal{
+    position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:160;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+  }
+  #bigmap{ border:5px solid var(--sun); border-radius:20px; background:#2f8cc0; }
+
+  #msg-toast{
+    position:absolute; top:70px; left:50%; transform:translateX(-50%);
+    background:var(--danger); padding:8px 18px; border-radius:12px; font-weight:800; opacity:0; transition:.3s;
+    z-index:90;
+  }
+  #msg-toast.show{opacity:1;}
+
+  #end-screen{
+    position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center;
+    background:rgba(6,12,7,.88);
+  }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="lobby">
+  <div class="card">
+    <h1>🌴 Isla Salvaje Online</h1>
+    <p class="sub">Jungla multijugador con armas, cabañas transitables y chat de equipo.</p>
+
+    <label>Código de sala</label>
+    <div class="row">
+      <input id="room-code" type="text" maxlength="5" placeholder="Ej: MONO1" style="text-transform:uppercase">
+      <button class="btn secondary" style="width:auto; margin-top:0;" id="gen-code" type="button">Generar</button>
+    </div>
+
+    <label>Tu nombre</label>
+    <input id="p-name" type="text" maxlength="14" placeholder="Tu nombre">
+
+    <label>Elegí tu animal</label>
+    <div class="animals" id="animal-picker">
+      <button type="button" class="animal-btn sel" data-a="mono">🐒<small>Mono</small></button>
+      <button type="button" class="animal-btn" data-a="rata">🐀<small>Rata</small></button>
+      <button type="button" class="animal-btn" data-a="zebra">🦓<small>Zebra</small></button>
+      <button type="button" class="animal-btn" data-a="pinguino">🐧<small>Pingüino</small></button>
+      <button type="button" class="animal-btn" data-a="leon">🦁<small>León</small></button>
+    </div>
+
+    <button type="button" class="btn" id="join-btn">Unirse / Crear partida</button>
+
+    <div id="lobby-room" class="hidden">
+      <label style="margin-top:20px;">Jugadores en la sala</label>
+      <div class="players-list" id="players-list"></div>
+      <button type="button" class="btn" id="start-btn">Iniciar partida</button>
+      <p class="hint" id="wait-hint">Esperando jugadores...</p>
+    </div>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="timer">03:00</div>
+  <div id="role-box"></div>
+
+  <div id="top-right-bar">
+    <div class="hud-badge">🍌 <span id="food-n">0</span></div>
+    <div class="hud-badge">🗡️ <span id="weapon-n">Ninguna</span></div>
+    <button class="hud-btn" id="open-shop-btn">🛒 Tienda</button>
+  </div>
+
+  <div id="minimap-wrap" title="Clic para expandir mapa">
+    <canvas id="minimap" width="130" height="130"></canvas>
+  </div>
+
+  <div id="chat-container">
+    <div id="chat-messages"></div>
+    <form id="chat-input-box" onsubmit="event.preventDefault(); sendChatMessage();">
+      <input id="chat-input" type="text" placeholder="Mensaje al equipo..." maxlength="60" autocomplete="off">
+      <button id="chat-send-btn" type="submit">➤</button>
+    </form>
+  </div>
+
+  <div id="bottom-controls">
+    <div class="volume-box">
+      <span>🔊 Vol:</span>
+      <input type="range" id="vol-slider" min="0" max="1" step="0.05" value="0.5">
+    </div>
+    <button class="hud-btn" id="btn-bigmap">🗺️ Ver Mapa Completo (M)</button>
+  </div>
+
+  <div id="msg-toast"></div>
+</div>
+
+<div id="bigmap-modal" class="hidden">
+  <h2 style="color:var(--sun); margin-bottom:10px;">🗺️ Mapa de la Isla</h2>
+  <canvas id="bigmap" width="500" height="500"></canvas>
+  <button class="btn" style="width:200px;" id="close-bigmap-btn">Cerrar (M)</button>
+</div>
+
+<div id="shop-modal" class="hidden">
+  <div class="shop-card">
+    <h2>🏪 Armería de la Selva</h2>
+    <p style="font-size:0.9em; opacity:0.8;">Canjea tus bananas recolectadas por herramientas defensivas.</p>
+    
+    <div class="weapon-item">
+      <div style="text-align:left;">
+        <b>Lanza de Bambú</b><br><small>Aturde al impostor 4s (1 uso)</small>
+      </div>
+      <button class="btn secondary" style="width:auto; margin-top:0;" onclick="buyWeapon('spear', 3)">3 🍌</button>
+    </div>
+
+    <div class="weapon-item">
+      <div style="text-align:left;">
+        <b>Cerbatana</b><br><small>Repele a los rivales a distancia</small>
+      </div>
+      <button class="btn secondary" style="width:auto; margin-top:0;" onclick="buyWeapon('blowpipe', 5)">5 🍌</button>
+    </div>
+
+    <button class="btn" id="close-shop-btn">Cerrar</button>
+  </div>
+</div>
+
+<div id="end-screen" class="hidden">
+  <div class="card" style="text-align:center;">
+    <h1 id="end-title">Fin del juego</h1>
+    <p id="end-desc" class="sub"></p>
+    <button class="btn" onclick="location.reload()">Jugar de nuevo</button>
+  </div>
+</div>
+
+<script>
+/* ========================= PERSISTENCIA DE SALAS ========================= */
+const MY_ID = 'p_' + Math.random().toString(36).slice(2,9);
+
+async function getRoom(code){
+  const response = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
+  if(response.status === 404) return null;
+  if(!response.ok) throw new Error('No se pudo consultar la sala.');
+  return response.json();
+}
+
+async function setRoom(code, data){
+  const response = await fetch(`/api/rooms/${encodeURIComponent(code)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
+  if(!response.ok) throw new Error('No se pudo guardar la sala.');
+  return response.json();
+}
+
+/* ========================= AUDIO Y EFECTOS ========================= */
+let audioCtx = null;
+let masterGain = null;
+let masterVolume = 0.5;
+
+function initAudio(){
+  if(audioCtx) return;
+  try{
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.setValueAtTime(masterVolume, audioCtx.currentTime);
+    masterGain.connect(audioCtx.destination);
+  }catch(e){}
+}
+
+document.getElementById('vol-slider').addEventListener('input', (e)=>{
+  masterVolume = parseFloat(e.target.value);
+  if(masterGain && audioCtx) masterGain.gain.setValueAtTime(masterVolume, audioCtx.currentTime);
+});
+
+function beep(freq, dur, type, vol, glideTo){
+  if(!audioCtx || masterVolume === 0) return;
+  const t0 = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type || 'sine';
+  osc.frequency.setValueAtTime(freq, t0);
+  if(glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, t0+dur);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol || 0.15, t0 + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.05);
+}
+
+function playPickup(){ beep(523.25, 0.1, 'sine', 0.2, 783.99); }
+function playAttack(){ beep(300, 0.15, 'triangle', 0.3, 80); }
+function playSoftStep(){
+  if(!audioCtx || masterVolume === 0) return;
+  const t0 = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(55, t0);
+  osc.frequency.exponentialRampToValueAtTime(30, t0 + 0.06);
+  gain.gain.setValueAtTime(0.04, t0);
+  gain.gain.linearRampToValueAtTime(0.0001, t0 + 0.06);
+  osc.connect(gain); gain.connect(masterGain);
+  osc.start(t0); osc.stop(t0 + 0.07);
+}
+
+/* ========================= ESTADO GLOBAL ========================= */
+const S = {
+  roomCode:null, myName:'', myAnimal:'mono', isHost:false,
+  isImpostor:false, alive:true, food:0, weapon:null, gameStatus:'lobby', testMode:false,
+  startTime:0, otherPlayers:{}, otherMeshes:{}, otherTargets:{},
+  keys:{}, stunnedUntil:0, ended:false,
+};
+
+const ANIMAL_COLORS = {
+  mono:    { body:0x6a3811, accent:0xd9a441 },
+  rata:    { body:0x6e7075, accent:0xdfb8b8 },
+  zebra:   { body:0xf0f0f0, accent:0x111111 },
+  pinguino:{ body:0x1a233a, accent:0xffffff },
+  leon:    { body:0xc4820e, accent:0x4d2600 },
+};
+const ANIMAL_EMOJI = { mono:'🐒', rata:'🐀', zebra:'🦓', pinguino:'🐧', leon:'🦁' };
+
+const $ = id => document.getElementById(id);
+
+// Generador de código de sala
+$('gen-code').onclick = (e) => {
+  e.preventDefault();
+  const words=['MONO','RATA','ZEBRA','PINGU','LEON','JUNGLA','ISLA'];
+  $('room-code').value = words[Math.floor(Math.random()*words.length)] + Math.floor(Math.random()*90+10);
+};
+
+// Eventos directos sobre los botones de animales
+document.querySelectorAll('.animal-btn').forEach(b=>{
+  b.addEventListener('click', (e)=>{
+    e.preventDefault();
+    document.querySelectorAll('.animal-btn').forEach(x=>x.classList.remove('sel'));
+    b.classList.add('sel');
+    S.myAnimal = b.dataset.a;
+  });
+});
+
+/* ========================= TIENDA Y ARMAS ========================= */
+$('open-shop-btn').onclick = () => $('shop-modal').classList.remove('hidden');
+$('close-shop-btn').onclick = () => $('shop-modal').classList.add('hidden');
+
+function buyWeapon(type, cost){
+  if(S.food < cost){ showToast('¡No tienes suficientes bananas!'); return; }
+  S.food -= cost;
+  S.weapon = type;
+  $('food-n').textContent = S.food;
+  $('weapon-n').textContent = type === 'spear' ? '🗡️ Lanza' : '🎋 Cerbatana';
+  $('shop-modal').classList.add('hidden');
+  showToast(type === 'spear' ? '¡Lanza comprada! Presiona F para usarla' : '¡Cerbatana comprada! Presiona F');
+}
+
+/* ========================= MAPA EXPANDIDO ========================= */
+function toggleBigMap(){
+  const m = $('bigmap-modal');
+  m.classList.toggle('hidden');
+  if(!m.classList.contains('hidden')) drawBigMap();
+}
+$('btn-bigmap').onclick = toggleBigMap;
+$('minimap-wrap').onclick = toggleBigMap;
+$('close-bigmap-btn').onclick = toggleBigMap;
+
+/* ========================= CHAT DE EQUIPO ========================= */
+async function sendChatMessage(){
+  const input = $('chat-input');
+  const msg = input.value.trim();
+  if(!msg || !S.roomCode) return;
+  input.value = '';
+
+  appendChatMessage(S.myName, msg);
+}
+
+function appendChatMessage(sender, text){
+  const box = $('chat-messages');
+  const d = document.createElement('div');
+  d.className = 'chat-msg';
+  d.innerHTML = `<b>${sender}:</b> ${text}`;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+function setupChatRealtime(){
+  return;
+}
+
+/* ========================= THREE.JS ESCENA ========================= */
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fd3ff);
+scene.fog = new THREE.FogExp2(0x8fd3ff, 0.012);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 500);
+camera.position.set(0,8,12);
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// Iluminación
+const sun = new THREE.DirectionalLight(0xfff4d6, 1.2);
+sun.position.set(50, 70, 30);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+scene.add(sun);
+scene.add(new THREE.AmbientLight(0x9fd6ff, 0.5));
+scene.add(new THREE.HemisphereLight(0xbfe6ff, 0x1f4a24, 0.4));
+
+// Terreno
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(95, 64),
+  new THREE.MeshStandardMaterial({ color:0x3e7a32, roughness:0.85 })
+);
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+
+// Pasto 3D
+const grassGeo = new THREE.ConeGeometry(0.12, 0.7, 3);
+const grassMat = new THREE.MeshStandardMaterial({ color:0x4ea336, roughness:0.7 });
+const grassInstanced = new THREE.InstancedMesh(grassGeo, grassMat, 600);
+const dummy = new THREE.Object3D();
+for(let i=0; i<600; i++){
+  const r = 10 + Math.random()*75;
+  const a = Math.random()*Math.PI*2;
+  dummy.position.set(Math.cos(a)*r, 0.3, Math.sin(a)*r);
+  dummy.rotation.set((Math.random()-0.5)*0.3, Math.random()*Math.PI, (Math.random()-0.5)*0.3);
+  const s = 0.6 + Math.random()*0.8;
+  dummy.scale.set(s,s,s);
+  dummy.updateMatrix();
+  grassInstanced.setMatrixAt(i, dummy.matrix);
+}
+scene.add(grassInstanced);
+
+// Árboles
+const obstacles = [];
+const minimapStatic = [];
+
+function addDetailedTree(x, z){
+  const g = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color:0x53331b, roughness:0.9 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 3.5, 7), trunkMat);
+  trunk.position.y = 1.75; trunk.castShadow = true; g.add(trunk);
+
+  const foliageMat1 = new THREE.MeshStandardMaterial({ color:0x225e28, flatShading:true });
+  const foliageMat2 = new THREE.MeshStandardMaterial({ color:0x2e7534, flatShading:true });
+  
+  for(let i=0; i<4; i++){
+    const fol = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6 - i*0.25), i%2===0? foliageMat1 : foliageMat2);
+    fol.position.set((Math.random()-0.5)*0.4, 3.2 + i*1.0, (Math.random()-0.5)*0.4);
+    fol.castShadow = true; g.add(fol);
+  }
+  g.position.set(x, 0, z);
+  scene.add(g);
+  obstacles.push({ x, z, r: 1.2 });
+  minimapStatic.push({ x, z, color:'#225e28', r:2.8 });
+}
+for(let i=0; i<40; i++){
+  const a = Math.random()*Math.PI*2, r = 15 + Math.random()*70;
+  addDetailedTree(Math.cos(a)*r, Math.sin(a)*r);
+}
+
+// Cabañas huecas
+function addHollowHut(x, z, rotY){
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color:0x6e4e30, roughness:0.9 });
+  const roofMat = new THREE.MeshStandardMaterial({ color:0x854722, roughness:0.8, flatShading:true });
+
+  const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.6, 4), woodMat);
+  wallL.position.set(-2, 1.3, 0); g.add(wallL);
+  const wallR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.6, 4), woodMat);
+  wallR.position.set(2, 1.3, 0); g.add(wallR);
+  const wallBack = new THREE.Mesh(new THREE.BoxGeometry(4, 2.6, 0.3), woodMat);
+  wallBack.position.set(0, 1.3, -2); g.add(wallBack);
+
+  const wallFrontL = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.6, 0.3), woodMat);
+  wallFrontL.position.set(-1.4, 1.3, 2); g.add(wallFrontL);
+  const wallFrontR = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.6, 0.3), woodMat);
+  wallFrontR.position.set(1.4, 1.3, 2); g.add(wallFrontR);
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.5, 2.2, 4), roofMat);
+  roof.position.y = 3.6; roof.rotation.y = Math.PI/4; roof.castShadow = true; g.add(roof);
+
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  scene.add(g);
+  
+  obstacles.push({ x: x - Math.cos(rotY)*1.8, z: z + Math.sin(rotY)*1.8, r: 0.8 });
+  obstacles.push({ x: x + Math.cos(rotY)*1.8, z: z - Math.sin(rotY)*1.8, r: 0.8 });
+  obstacles.push({ x: x - Math.sin(rotY)*1.8, z: z - Math.cos(rotY)*1.8, r: 0.8 });
+  minimapStatic.push({ x, z, color:'#854722', r:2.5 });
+}
+for(let i=0; i<8; i++){
+  const a = (i/8)*Math.PI*2, r = 25 + Math.random()*45;
+  addHollowHut(Math.cos(a)*r, Math.sin(a)*r, Math.random()*Math.PI*2);
+}
+
+// Bananas
+const foods = [];
+for(let i=0; i<25; i++){
+  const a = Math.random()*Math.PI*2, r = 10 + Math.random()*75;
+  const mesh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.3, 0.12, 6, 12, Math.PI),
+    new THREE.MeshStandardMaterial({ color:0xffcf4d, emissive:0x664400 })
+  );
+  mesh.rotation.x = Math.PI/2;
+  mesh.position.set(Math.cos(a)*r, 0.6, Math.sin(a)*r);
+  scene.add(mesh);
+  foods.push({ mesh, x: mesh.position.x, z: mesh.position.z });
+}
+
+/* ========================= MODELADO DE PERSONAJES ========================= */
+function makeNameSprite(name){
+  const c = document.createElement('canvas'); c.width=256; c.height=64;
+  const ctx = c.getContext('2d');
+  ctx.font = 'bold 32px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle = 'rgba(10,20,10,0.6)'; ctx.fillRect(10,10,236,44);
+  ctx.fillStyle = '#fdf6e3'; ctx.fillText(name.slice(0,12), 128, 34);
+  const tex = new THREE.CanvasTexture(c);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, transparent:true }));
+  spr.scale.set(2.4,0.6,1);
+  return spr;
+}
+
+function buildCritter(animal, name){
+  const g = new THREE.Group();
+  const col = ANIMAL_COLORS[animal] || ANIMAL_COLORS.mono;
+  const matBody = new THREE.MeshStandardMaterial({ color: col.body, roughness:0.6 });
+  const matAccent = new THREE.MeshStandardMaterial({ color: col.accent, roughness:0.5 });
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.35, 0.8, 8), matBody);
+  torso.position.y = 0.8; torso.castShadow = true; g.add(torso);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), matBody);
+  head.position.set(0, 1.45, 0.1); head.castShadow = true; g.add(head);
+
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.25), matAccent);
+  snout.position.set(0, 1.38, 0.45); g.add(snout);
+
+  const eyeMat = new THREE.MeshBasicMaterial({ color:0x111111 });
+  [-0.14, 0.14].forEach(x=>{
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeMat);
+    eye.position.set(x, 1.52, 0.42); g.add(eye);
+  });
+
+  if(animal==='leon'){
+    const mane = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.2, 8, 12), matAccent);
+    mane.position.set(0, 1.45, 0.05); g.add(mane);
+  } else if(animal==='zebra'){
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.4, 0.5), matAccent);
+    crest.position.set(0, 1.7, -0.05); g.add(crest);
+  }
+
+  const hand = new THREE.Group();
+  hand.position.set(0.5, 0.75, 0.2);
+  g.add(hand);
+  g.userData.weaponMount = hand;
+
+  const tag = makeNameSprite(name);
+  tag.position.set(0, 2.3, 0); g.add(tag);
+  return g;
+}
+
+let me = buildCritter(S.myAnimal, 'Vos');
+scene.add(me);
+
+/* ========================= CONTROLES Y JUGABILIDAD ========================= */
+addEventListener('keydown', e=>{
+  const k = e.key.toLowerCase();
+  S.keys[k] = true;
+  if(k === 'e') tryEat();
+  if(k === 'f') useWeapon();
+  if(k === 'm') toggleBigMap();
+});
+addEventListener('keyup', e=>{ S.keys[e.key.toLowerCase()] = false; });
+
+function showToast(text){
+  const t = $('msg-toast'); t.textContent = text; t.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(()=>t.classList.remove('show'), 2000);
+}
+
+function collides(x,z){
+  for(const o of obstacles){
+    const dx=x-o.x, dz=z-o.z;
+    if(dx*dx+dz*dz < o.r*o.r) return true;
+  }
+  return Math.sqrt(x*x+z*z) > 93;
+}
+
+let stepTimer = 0;
+function updateLocalMovement(dt){
+  if(S.ended || performance.now() < S.stunnedUntil) return;
+  const speed = 6.5*dt, turn = 2.4*dt;
+  if(S.keys['a']) me.rotation.y += turn;
+  if(S.keys['d']) me.rotation.y -= turn;
+  let move = 0;
+  if(S.keys['w']) move = 1;
+  if(S.keys['s']) move = -1;
+
+  if(move !== 0){
+    const nx = me.position.x + Math.sin(me.rotation.y)*speed*move;
+    const nz = me.position.z + Math.cos(me.rotation.y)*speed*move;
+    if(!collides(nx, me.position.z)) me.position.x = nx;
+    if(!collides(me.position.x, nz)) me.position.z = nz;
+
+    stepTimer += dt;
+    if(stepTimer > 0.35){ playSoftStep(); stepTimer = 0; }
+  }
+
+  for(const f of foods){
+    if(f.mesh.visible){
+      const dx=me.position.x-f.x, dz=me.position.z-f.z;
+      if(dx*dx+dz*dz < 2.0){
+        f.mesh.visible = false;
+        S.food++;
+        $('food-n').textContent = S.food;
+        playPickup();
+        setTimeout(()=>{
+          const a = Math.random()*Math.PI*2, r = 10 + Math.random()*75;
+          f.x = Math.cos(a)*r; f.z = Math.sin(a)*r;
+          f.mesh.position.set(f.x, 0.6, f.z);
+          f.mesh.visible = true;
+        }, 9000);
+      }
+    }
+  }
+}
+
+function useWeapon(){
+  if(!S.weapon){ showToast('¡No tienes ningún arma equipada!'); return; }
+  playAttack();
+  if(S.weapon === 'spear'){
+    showToast('¡Usaste la lanza defensiva!');
+    S.weapon = null;
+    $('weapon-n').textContent = 'Ninguna';
+  } else if(S.weapon === 'blowpipe'){
+    showToast('¡Disparaste la cerbatana!');
+    S.weapon = null;
+    $('weapon-n').textContent = 'Ninguna';
+  }
+}
+
+function tryEat(){
+  if(!S.isImpostor || !S.alive || S.ended) return;
+  let closestId=null, closestD=999;
+  Object.entries(S.otherTargets).forEach(([id,t])=>{
+    const mesh = S.otherMeshes[id];
+    if(!mesh || !mesh.visible) return;
+    const dx=me.position.x-t.x, dz=me.position.z-t.z;
+    const d = dx*dx+dz*dz;
+    if(d < closestD){ closestD=d; closestId=id; }
+  });
+  if(closestId && closestD < 3*3){
+    eatPlayer(closestId);
+  } else {
+    showToast('Nadie cerca para devorar...');
+  }
+}
+
+async function eatPlayer(id){
+  const room = await getRoom(S.roomCode);
+  if(!room || !room.players[id]) return;
+  room.players[id].alive = false;
+  await setRoom(S.roomCode, room);
+  showToast('¡Devoraste a ' + room.players[id].name + '!');
+}
+
+/* ========================= RED Y LOBBY ========================= */
+$('join-btn').onclick = async () => {
+  initAudio();
+  const code = $('room-code').value.trim().toUpperCase();
+  const name = $('p-name').value.trim() || 'Jugador';
+  if(!code){ alert('Ingresa un código de sala.'); return; }
+  S.roomCode = code; S.myName = name;
+  $('join-btn').disabled = true;
+  $('join-btn').textContent = 'Conectando...';
+
+  try {
+    let room = await getRoom(code);
+    if(!room) {
+      room = { status:'lobby', players:{}, hostId:MY_ID, startTime: 0, testMode: false };
+    }
+    if(room.status !== 'lobby') throw new Error('La partida de esta sala ya comenzó.');
+
+    const a = Math.random()*Math.PI*2;
+    room.players[MY_ID] = { name, animal:S.myAnimal, x:Math.cos(a)*5, z:Math.sin(a)*5, rotY:0, alive:true, food:0 };
+    if(!room.hostId) room.hostId = MY_ID;
+    S.isHost = room.hostId === MY_ID;
+
+    await setRoom(code, room);
+
+    $('join-btn').classList.add('hidden');
+    $('lobby-room').classList.remove('hidden');
+    $('start-btn').classList.toggle('hidden', !S.isHost);
+
+    setupChatRealtime();
+    lobbyPoll();
+  } catch(error) {
+    alert(error.message || 'No se pudo conectar con la sala.');
+    $('join-btn').disabled = false;
+    $('join-btn').textContent = 'Unirse / Crear partida';
+  }
+};
+
+$('start-btn').onclick = async () => {
+  $('start-btn').disabled = true;
+  $('start-btn').textContent = 'Iniciando...';
+  try {
+    const room = await getRoom(S.roomCode);
+    if(!room) throw new Error('La sala ya no existe.');
+    const ids = Object.keys(room.players);
+    if(!ids.length) throw new Error('No hay jugadores en la sala.');
+    room.status = 'playing';
+    room.startTime = Date.now();
+    room.testMode = ids.length < 2;
+    room.impostorId = ids[Math.floor(Math.random()*ids.length)];
+    await setRoom(S.roomCode, room);
+  } catch(error) {
+    alert(error.message || 'No se pudo iniciar la partida.');
+    $('start-btn').disabled = false;
+    $('start-btn').textContent = 'Iniciar partida';
+  }
+};
+
+let lobbyInterval = null;
+function lobbyPoll(){
+  lobbyInterval = setInterval(async ()=>{
+    if(S.gameStatus !== 'lobby') return;
+    const room = await getRoom(S.roomCode);
+    if(!room) return;
+    const list = $('players-list'); list.innerHTML='';
+    Object.entries(room.players).forEach(([id,p])=>{
+      const div = document.createElement('div');
+      div.className='p-item';
+      div.innerHTML = `${ANIMAL_EMOJI[p.animal]||'❓'} ${p.name} <span class="tag">${id===room.hostId?'anfitrión':''}</span>`;
+      list.appendChild(div);
+    });
+    if(room.status === 'playing'){
+      clearInterval(lobbyInterval);
+      beginGame(room);
+    }
+  }, 500);
+}
+
+function beginGame(room){
+  S.gameStatus = 'playing';
+  S.isImpostor = room.impostorId === MY_ID;
+  S.startTime = room.startTime;
+
+  scene.remove(me);
+  me = buildCritter(S.myAnimal, S.myName);
+  scene.add(me);
+
+  $('lobby').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+
+  const rb = $('role-box');
+  if(S.isImpostor){
+    rb.className = 'impostor';
+    rb.innerHTML = '<span class="r">🦁 SOS EL IMPOSTOR</span>Elimina a todos con <b>E</b> antes de que termine el tiempo.';
+  } else {
+    rb.className = 'survivor';
+    rb.innerHTML = '<span class="r">🍌 SOBREVIVIENTE</span>Recolecta bananas, entra a las chozas y compra armas con <b>F</b>.';
+  }
+
+  setInterval(async ()=>{
+    if(S.gameStatus!=='playing' || S.ended) return;
+    const r = await getRoom(S.roomCode);
+    if(!r || !r.players[MY_ID]) return;
+    r.players[MY_ID].x = me.position.x;
+    r.players[MY_ID].z = me.position.z;
+    r.players[MY_ID].rotY = me.rotation.y;
+    r.players[MY_ID].alive = S.alive;
+    await setRoom(S.roomCode, r);
+  }, 150);
+
+  setInterval(async ()=>{
+    if(S.gameStatus!=='playing') return;
+    const r = await getRoom(S.roomCode);
+    if(!r) return;
+    Object.entries(r.players).forEach(([id,p])=>{
+      if(id === MY_ID){
+        if(!p.alive && S.alive){ S.alive=false; showToast('¡Has sido eliminado!'); }
+        return;
+      }
+      if(!S.otherMeshes[id]){
+        const m = buildCritter(p.animal, p.name);
+        scene.add(m);
+        S.otherMeshes[id] = m;
+      }
+      S.otherTargets[id] = { x:p.x, z:p.z, rotY:p.rotY };
+      S.otherMeshes[id].visible = p.alive;
+    });
+  }, 200);
+
+  clock.start();
+  animate();
+}
+
+/* ========================= MINIMAPA Y RENDERIZADO ========================= */
+const mmCanvas = document.getElementById('minimap');
+const mmCtx = mmCanvas.getContext('2d');
+const bmCanvas = document.getElementById('bigmap');
+const bmCtx = bmCanvas.getContext('2d');
+
+function drawMapOnCanvas(ctx, size){
+  const center = size/2;
+  const scale = (size * 0.44) / 95;
+  ctx.clearRect(0,0,size,size);
+
+  ctx.beginPath(); ctx.arc(center, center, center-2, 0, Math.PI*2);
+  ctx.fillStyle = '#2f8cc0'; ctx.fill();
+  ctx.beginPath(); ctx.arc(center, center, center-8, 0, Math.PI*2);
+  ctx.fillStyle = '#3e7a32'; ctx.fill();
+
+  minimapStatic.forEach(f=>{
+    ctx.beginPath();
+    ctx.arc(center + f.x*scale, center + f.z*scale, f.r*scale*1.8 + 1, 0, Math.PI*2);
+    ctx.fillStyle = f.color; ctx.fill();
+  });
+
+  foods.forEach(f=>{
+    if(!f.mesh.visible) return;
+    ctx.beginPath();
+    ctx.arc(center + f.x*scale, center + f.z*scale, 2, 0, Math.PI*2);
+    ctx.fillStyle = '#ffcf4d'; ctx.fill();
+  });
+
+  ctx.save();
+  ctx.translate(center + me.position.x*scale, center + me.position.z*scale);
+  ctx.rotate(me.rotation.y);
+  ctx.beginPath();
+  ctx.moveTo(0, -6); ctx.lineTo(4, 5); ctx.lineTo(-4, 5); ctx.closePath();
+  ctx.fillStyle = S.isImpostor ? '#e34b3f' : '#ffcf4d';
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBigMap(){ drawMapOnCanvas(bmCtx, 500); }
+
+const camPos = new THREE.Vector3(0,8,12);
+const clock = new THREE.Clock();
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+
+  updateLocalMovement(dt);
+
+  const targetCam = new THREE.Vector3(
+    me.position.x - Math.sin(me.rotation.y)*8,
+    4.2,
+    me.position.z - Math.cos(me.rotation.y)*8
+  );
+  camPos.lerp(targetCam, 0.08);
+  camera.position.copy(camPos);
+  camera.lookAt(me.position.x, me.position.y+1.2, me.position.z);
+
+  Object.entries(S.otherTargets).forEach(([id,t])=>{
+    const mesh = S.otherMeshes[id];
+    if(mesh){
+      mesh.position.x += (t.x - mesh.position.x)*0.2;
+      mesh.position.z += (t.z - mesh.position.z)*0.2;
+      mesh.rotation.y += (t.rotY - mesh.rotation.y)*0.2;
+    }
+  });
+
+  drawMapOnCanvas(mmCtx, 130);
+  if(!$('bigmap-modal').classList.contains('hidden')) drawBigMap();
+
+  if(S.gameStatus==='playing'){
+    const elapsed = Date.now() - S.startTime;
+    const left = Math.max(0, 180000 - elapsed);
+    const mm = String(Math.floor(left/60000)).padStart(2,'0');
+    const ss = String(Math.floor((left%60000)/1000)).padStart(2,'0');
+    $('timer').textContent = `${mm}:${ss}`;
+  }
+
+  renderer.render(scene, camera);
+}
+</script>
+</body>
+</html>
